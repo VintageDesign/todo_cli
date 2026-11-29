@@ -12,6 +12,10 @@ public:
   // Adds a page created in this session under `parent_id`, keeping the
   // children sorted. Used instead of load() because search lags creation.
   void addPage(const NotionNode &node, const std::string &parent_id);
+  // Drops a page and everything under it (after it was trashed in Notion).
+  void removePage(const std::string &id);
+  // Number of pages below `id` in the tree, at any depth.
+  size_t descendantCount(const std::string &id) const;
 
   const std::vector<std::string> &roots() const { return rootPages; }
   const std::vector<std::string> &childrenOf(const std::string &id) const;

@@ -125,6 +125,35 @@ void NotionTree::addPage(const NotionNode &node,
   kids.insert(pos, node.id);
 }
 
+void NotionTree::removePage(const std::string &id) {
+  std::string parent = parentOf(id);
+  auto &siblings = parent.empty() ? rootPages : parentToChildren[parent];
+  siblings.erase(std::remove(siblings.begin(), siblings.end(), id),
+                 siblings.end());
+  if (!parent.empty() && siblings.empty())
+    parentToChildren.erase(parent);
+
+  std::vector<std::string> pending{id};
+  while (!pending.empty()) {
+    std::string cur = pending.back();
+    pending.pop_back();
+    auto kids = parentToChildren.find(cur);
+    if (kids != parentToChildren.end()) {
+      pending.insert(pending.end(), kids->second.begin(), kids->second.end());
+      parentToChildren.erase(kids);
+    }
+    childToParent.erase(cur);
+    nodes.erase(cur);
+  }
+}
+
+size_t NotionTree::descendantCount(const std::string &id) const {
+  size_t count = 0;
+  for (const auto &child : childrenOf(id))
+    count += 1 + descendantCount(child);
+  return count;
+}
+
 const std::vector<std::string> &
 NotionTree::childrenOf(const std::string &id) const {
   static const std::vector<std::string> kNone;

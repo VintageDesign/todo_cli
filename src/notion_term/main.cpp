@@ -15,7 +15,7 @@
 namespace {
 const char *kHelp =
     "j/k:Move  l/Enter:Expand  h:Collapse/Parent  e:Edit  a:New child  "
-    "g/G:Top/Bottom  r:Reload  q:Quit";
+    "d:Delete  g/G:Top/Bottom  r:Reload  q:Quit";
 
 std::string fitColumns(const std::string &s, int cols) {
   std::mbstate_t state{};
@@ -247,7 +247,61 @@ struct Browser {
     tree.addPage(node, parent_id);
     expanded.insert(parent_id);
     selected_id = node.id;
-    setStatus("Created \"" + title + "\"", false);
+
+    // Open the new page straight away; keep the creation in the status so an
+    // edit failure doesn't read as a failed create.
+    editSelected();
+    setStatus("Created \"" + title + "\" — " + status, status_is_error);
+  }
+
+  void deleteSelected() {
+    const NotionNode *node = tree.find(selected_id);
+    if (!client || !node)
+      return;
+    std::string id = selected_id;
+    std::string title = node->title.empty() ? "(untitled)" : node->title;
+    size_t subpages = tree.descendantCount(id);
+
+    std::string prompt = "Move \"" + title + "\"";
+    if (subpages)
+      prompt += " and its " + std::to_string(subpages) +
+                (subpages == 1 ? " subpage" : " subpages");
+    prompt += " to Notion's trash? (y/N)";
+    setStatus(prompt, true);
+    draw();
+    wrefresh(win);
+    int ch = wgetch(win);
+    if (ch != 'y' && ch != 'Y') {
+      setStatus("Delete cancelled", false);
+      return;
+    }
+
+    // Afterwards select the next sibling, else the previous one, else the
+    // parent.
+    std::string parent = tree.parentOf(id);
+    const auto &siblings =
+        parent.empty() ? tree.roots() : tree.childrenOf(parent);
+    std::string next = parent;
+    for (size_t i = 0; i < siblings.size(); ++i)
+      if (siblings[i] == id) {
+        if (i + 1 < siblings.size())
+          next = siblings[i + 1];
+        else if (i > 0)
+          next = siblings[i - 1];
+        break;
+      }
+
+    setStatus("Deleting...", false);
+    draw();
+    wrefresh(win);
+    if (!client->trashPage(id)) {
+      setStatus(client->lastError(), true);
+      return;
+    }
+    tree.removePage(id);
+    expanded.erase(id);
+    selected_id = next;
+    setStatus("Moved \"" + title + "\" to Notion's trash", false);
   }
 
   void collapseOrAscend() {
@@ -341,6 +395,9 @@ int main() {
     case 'a':
     case 'A':
       browser.createChild();
+      break;
+    case 'd':
+      browser.deleteSelected();
       break;
     }
   }

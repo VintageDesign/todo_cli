@@ -240,6 +240,13 @@ bool NotionClient::createPage(const std::string &parent_id,
   return true;
 }
 
+bool NotionClient::trashPage(const std::string &page_id) {
+  // 2022-06-28 names the flag "archived"; newer versions call it "in_trash".
+  json body = {{"archived", true}};
+  std::string response;
+  return request("PATCH", "/pages/" + page_id, body.dump(), response);
+}
+
 bool NotionClient::getBlockParent(const std::string &block_id,
                                   std::string &parent_type,
                                   std::string &parent_id) {
