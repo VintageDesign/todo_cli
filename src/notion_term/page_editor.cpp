@@ -1,5 +1,6 @@
 #include "page_editor.h"
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <unistd.h>
@@ -44,6 +45,34 @@ std::string trimTrailingWhitespace(std::string s) {
     s.pop_back();
   return s;
 }
+
+// Notion returns a line break inside a block as <br/>, but reads a plain
+// newline back as the same break. Table cells must stay on one line, so
+// breaks inside <table> are left alone.
+std::string breaksToNewlines(const std::string &s) {
+  std::string out;
+  bool in_table = false;
+  size_t i = 0;
+  while (i < s.size()) {
+    if (s.compare(i, 6, "<table") == 0)
+      in_table = true;
+    else if (s.compare(i, 8, "</table>") == 0)
+      in_table = false;
+    if (!in_table) {
+      size_t len = 0;
+      for (const char *tag : {"<br>", "<br/>", "<br />"})
+        if (s.compare(i, strlen(tag), tag) == 0)
+          len = strlen(tag);
+      if (len) {
+        out += '\n';
+        i += len;
+        continue;
+      }
+    }
+    out += s[i++];
+  }
+  return out;
+}
 } // namespace
 
 EditResult editPage(NotionClient &client, const NotionNode &page,
@@ -59,6 +88,7 @@ EditResult editPage(NotionClient &client, const NotionNode &page,
   if (truncated)
     return {true, "Page is too large or partly inaccessible to edit as "
                   "Markdown"};
+  original = breaksToNewlines(original);
 
   std::string path;
   if (!writeTemp(original, path))
