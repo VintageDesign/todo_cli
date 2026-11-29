@@ -31,6 +31,9 @@ public:
   // Creates an empty page titled `title` under the page `parent_id`.
   bool createPage(const std::string &parent_id, const std::string &title,
                   NotionNode &out);
+  // Moves the page, and every page under it, to Notion's trash
+  // (recoverable from Notion).
+  bool trashPage(const std::string &page_id);
   bool getBlockParent(const std::string &block_id, std::string &parent_type,
                       std::string &parent_id);
 
