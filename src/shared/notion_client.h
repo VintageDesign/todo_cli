@@ -5,6 +5,15 @@
 #include <string>
 #include <vector>
 
+struct NotionNode {
+  std::string id;
+  std::string title;
+  std::string url;
+  // "workspace", "page_id", "database_id" or "block_id".
+  std::string parent_type;
+  std::string parent_id;
+};
+
 // Minimal synchronous client for the Notion blocks API.
 // Every call returns false on failure and sets lastError().
 class NotionClient {
@@ -17,6 +26,10 @@ public:
   bool appendTodo(const std::string &page_id, const std::string &text,
                   std::string &new_id);
   bool deleteBlock(const std::string &block_id);
+
+  bool searchPages(std::vector<NotionNode> &out);
+  bool getBlockParent(const std::string &block_id, std::string &parent_type,
+                      std::string &parent_id);
 
   const std::string &lastError() const { return last_error; }
 
