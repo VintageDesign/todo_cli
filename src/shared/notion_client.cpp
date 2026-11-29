@@ -13,6 +13,32 @@ size_t writeCallback(char *ptr, size_t size, size_t nmemb, void *userdata) {
   static_cast<std::string *>(userdata)->append(ptr, size * nmemb);
   return size * nmemb;
 }
+
+std::string plainText(const json &rich_text) {
+  std::string text;
+  if (!rich_text.is_array())
+    return text;
+  for (const auto &rt : rich_text)
+    text += rt.value("plain_text", "");
+  return text;
+}
+
+// Notion has no fixed title field: it's whichever property has type "title".
+std::string extractTitle(const json &obj) {
+  for (const auto &prop : obj.value("properties", json::object()))
+    if (prop.value("type", "") == "title")
+      return plainText(prop.value("title", json::array()));
+  return "";
+}
+
+void readParent(const json &obj, std::string &type, std::string &id) {
+  const json parent = obj.value("parent", json::object());
+  type = parent.value("type", "");
+  id = (type != "workspace" && parent.contains(type) &&
+        parent[type].is_string())
+           ? parent[type].get<std::string>()
+           : "";
+}
 } // namespace
 
 NotionClient::NotionClient(const std::string &api_key) : api_key(api_key) {}
@@ -91,8 +117,7 @@ bool NotionClient::fetchTodos(const std::string &page_id,
       TodoItem item;
       item.id = block.value("id", "");
       item.completed = todo.value("checked", false);
-      for (const auto &rt : todo.value("rich_text", json::array()))
-        item.text += rt.value("plain_text", "");
+      item.text = plainText(todo.value("rich_text", json::array()));
       result.push_back(item);
     }
 
@@ -139,6 +164,62 @@ bool NotionClient::appendTodo(const std::string &page_id,
 bool NotionClient::deleteBlock(const std::string &block_id) {
   std::string response;
   return request("DELETE", "/blocks/" + block_id, "", response);
+}
+
+bool NotionClient::searchPages(std::vector<NotionNode> &out) {
+  std::vector<NotionNode> result;
+  std::string cursor;
+  do {
+    json body = {{"page_size", 100},
+                 {"filter", {{"property", "object"}, {"value", "page"}}}};
+    if (!cursor.empty())
+      body["start_cursor"] = cursor;
+
+    std::string response;
+    if (!request("POST", "/search", body.dump(), response))
+      return false;
+
+    json data = json::parse(response, nullptr, false);
+    if (data.is_discarded() || !data.contains("results")) {
+      last_error = "Unexpected response from Notion";
+      return false;
+    }
+
+    for (const auto &obj : data["results"]) {
+      if (obj.value("object", "") != "page")
+        continue;
+      if (obj.value("archived", false) || obj.value("in_trash", false))
+        continue;
+      NotionNode node;
+      node.id = obj.value("id", "");
+      node.title = extractTitle(obj);
+      node.url = obj.value("url", "");
+      readParent(obj, node.parent_type, node.parent_id);
+      result.push_back(std::move(node));
+    }
+
+    cursor = (data.value("has_more", false) && data["next_cursor"].is_string())
+                 ? data["next_cursor"].get<std::string>()
+                 : "";
+  } while (!cursor.empty());
+
+  out = std::move(result);
+  return true;
+}
+
+bool NotionClient::getBlockParent(const std::string &block_id,
+                                  std::string &parent_type,
+                                  std::string &parent_id) {
+  std::string response;
+  if (!request("GET", "/blocks/" + block_id, "", response))
+    return false;
+  json data = json::parse(response, nullptr, false);
+  if (data.is_discarded()) {
+    last_error = "Unexpected response from Notion";
+    return false;
+  }
+  readParent(data, parent_type, parent_id);
+  return true;
 }
 
 std::string NotionClient::parsePageId(const std::string &ref) {
