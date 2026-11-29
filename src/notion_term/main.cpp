@@ -1,19 +1,20 @@
 #include "config.h"
 #include "notion_client.h"
 #include "notion_tree.h"
+#include "page_editor.h"
 #include <clocale>
-#include <cstring>
 #include <curl/curl.h>
 #include <cwchar>
 #include <ncurses.h>
 #include <set>
 #include <string>
+#include <sys/wait.h>
 #include <vector>
 
 namespace {
 const char *kHelp =
-    "j/k:Move  l/Enter:Expand  h:Collapse/Parent  g/G:Top/Bottom  r:Reload  "
-    "q:Quit";
+    "j/k:Move  l/Enter:Expand  h:Collapse/Parent  e:Edit  g/G:Top/Bottom  "
+    "r:Reload  q:Quit";
 
 std::string fitColumns(const std::string &s, int cols) {
   std::mbstate_t state{};
@@ -40,6 +41,15 @@ std::string fitColumns(const std::string &s, int cols) {
 void drawLine(WINDOW *win, int y, int x, const std::string &s, int cols) {
   if (cols > 0)
     mvwaddstr(win, y, x, fitColumns(s, cols).c_str());
+}
+
+std::string configuredEditor() {
+  for (const char *var : {"VISUAL", "EDITOR"}) {
+    const char *value = getenv(var);
+    if (value && *value)
+      return value;
+  }
+  return "";
 }
 
 struct Browser {
@@ -176,6 +186,39 @@ struct Browser {
       move(1);
   }
 
+  static bool runEditor(const std::string &path) {
+    std::string editor = configuredEditor();
+    if (editor.empty())
+      editor = "vi";
+    // The editor variable may carry arguments ("code -w"), so it is left
+    // unquoted; the path is single-quoted.
+    std::string quoted = "'";
+    for (char c : path)
+      quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
+    quoted += "'";
+
+    def_prog_mode();
+    endwin();
+    int status = system((editor + " " + quoted).c_str());
+    reset_prog_mode();
+    clearok(curscr, TRUE);
+    refresh();
+    return status != -1 && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+  }
+
+  void editSelected() {
+    const NotionNode *node = tree.find(selected_id);
+    if (!client || !node)
+      return;
+    EditResult result =
+        editPage(*client, *node, runEditor, [this](const std::string &msg) {
+          setStatus(msg, false);
+          draw();
+          wrefresh(win);
+        });
+    setStatus(result.message, result.error);
+  }
+
   void collapseOrAscend() {
     if (selected_id.empty())
       return;
@@ -209,6 +252,10 @@ int main() {
     browser.reload();
   else
     browser.setStatus("No notion_api_key set in ~/.todo/config", true);
+  if (configuredEditor().empty())
+    browser.setStatus(browser.status +
+                          " (warning: $VISUAL and $EDITOR are unset, e opens vi)",
+                      browser.status_is_error);
 
   bool running = true;
   while (running) {
@@ -255,6 +302,10 @@ int main() {
     case 'r':
     case 'R':
       browser.reload();
+      break;
+    case 'e':
+    case 'E':
+      browser.editSelected();
       break;
     }
   }

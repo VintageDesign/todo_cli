@@ -28,7 +28,7 @@ Running `todo` takes over the terminal and reads/writes the real `~/.todo/` dire
 - `TodoList` — one tab: items, selection, scroll offset, rendering. `load`/`save`/`addItem`/`toggleCompleted`/`deleteItem` are virtual. In the base class every mutation re-sorts (incomplete before completed) and immediately `save()`s; there is no explicit save step. A non-empty `error_message` replaces the dashed line under the title.
 - `NotionTodoList` — subclass backed by a Notion page via `NotionClient` (libcurl + nlohmann/json, synchronous, Notion-Version `2022-06-28`). Each edit calls the API first and only mutates local `items` on success; failures go to `error_message`. `save()` is a no-op. Only top-level `to_do` blocks are synced; `TodoItem::id` holds the block ID.
 ### shared (`src/shared/`)
-- `NotionClient` — see above. Besides the todo calls it has `searchPages()` (paginated `POST /search` filtered to pages: every page shared with the integration, as `NotionNode`s with title, url and parent link) and `getBlockParent()`.
+- `NotionClient` — see above. Requests use Notion-Version `2022-06-28`, except the page-markdown calls, which need `2026-03-11` (`request()` takes a version override). Don't move `searchPages()` to a newer version: database rows would report a `data_source_id` parent instead of `database_id`. Besides the todo calls it has `searchPages()` (paginated `POST /search` filtered to pages: every page shared with the integration, as `NotionNode`s with title, url and parent link) and `getBlockParent()`.
 - `input_dialog` — `getInput()` modal text prompt (255-char buffer) drawn in a temporary window.
 - `utils.h` — header-only `getHomeDir()` and `ensureDirectoryExists()` (creates `~/.todo`).
 
@@ -39,6 +39,11 @@ Running `todo` takes over the terminal and reads/writes the real `~/.todo/` dire
   - Pages whose parent is the workspace, or isn't shared, become roots.
   - Children are sorted case-insensitively by title.
   - A failed load keeps the old tree.
+- `editPage()` (`page_editor.cpp`) — `e` on a page. It fetches the body with `NotionClient::getPageMarkdown` (Notion-flavored Markdown, `markdown_version=v2`), writes it to a temp `.md` file, and runs the editor through a callback: `Browser::runEditor` suspends curses and runs `$VISUAL`/`$EDITOR`/`vi`; if neither variable is set, a warning is shown at startup. If the editor exits 0 and the text changed (ignoring trailing whitespace), `replacePageMarkdown` replaces the whole body in one `PATCH /pages/{id}/markdown` (`replace_content`).
+  - It doesn't send `allow_deleting_content`, so Notion rejects a save that drops a `<page>`/`<database>` tag rather than deleting the subpage.
+  - Truncated pages (too large, or partly inaccessible: `<unknown>` placeholders) are refused.
+  - On failure the temp file is kept and its path shown.
+  - Don't add comments or other HTML to the temp file: Notion saves unknown tags as literal text.
 - `main.cpp` — a `Browser` struct plus the key loop. `Browser` owns the `expanded` set (it survives reloads) and flattens the tree into visible rows. Selection is tracked by node ID, not index, so it survives expand, collapse and reload. The help line is the `kHelp` constant and must be kept in sync with the key switch.
 
 ## Persistence format
