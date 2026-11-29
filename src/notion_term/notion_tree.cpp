@@ -111,6 +111,20 @@ bool NotionTree::load(NotionClient &client) {
   return true;
 }
 
+void NotionTree::addPage(const NotionNode &node,
+                         const std::string &parent_id) {
+  nodes[node.id] = node;
+  childToParent[node.id] = parent_id;
+  auto &kids = parentToChildren[parent_id];
+  std::string key = lower(node.title);
+  auto pos = std::upper_bound(
+      kids.begin(), kids.end(), key,
+      [&](const std::string &k, const std::string &id) {
+        return k < lower(nodes[id].title);
+      });
+  kids.insert(pos, node.id);
+}
+
 const std::vector<std::string> &
 NotionTree::childrenOf(const std::string &id) const {
   static const std::vector<std::string> kNone;

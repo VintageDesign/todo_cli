@@ -9,6 +9,9 @@
 class NotionTree {
 public:
   bool load(NotionClient &client);
+  // Adds a page created in this session under `parent_id`, keeping the
+  // children sorted. Used instead of load() because search lags creation.
+  void addPage(const NotionNode &node, const std::string &parent_id);
 
   const std::vector<std::string> &roots() const { return rootPages; }
   const std::vector<std::string> &childrenOf(const std::string &id) const;
