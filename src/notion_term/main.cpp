@@ -1,4 +1,5 @@
 #include "config.h"
+#include "input_dialog.h"
 #include "notion_client.h"
 #include "notion_tree.h"
 #include "page_editor.h"
@@ -13,8 +14,8 @@
 
 namespace {
 const char *kHelp =
-    "j/k:Move  l/Enter:Expand  h:Collapse/Parent  e:Edit  g/G:Top/Bottom  "
-    "r:Reload  q:Quit";
+    "j/k:Move  l/Enter:Expand  h:Collapse/Parent  e:Edit  a:New child  "
+    "g/G:Top/Bottom  r:Reload  q:Quit";
 
 std::string fitColumns(const std::string &s, int cols) {
   std::mbstate_t state{};
@@ -219,6 +220,36 @@ struct Browser {
     setStatus(result.message, result.error);
   }
 
+  void createChild() {
+    const NotionNode *parent = tree.find(selected_id);
+    if (!client || !parent) {
+      setStatus("Select a parent page", true);
+      return;
+    }
+    std::string parent_title =
+        parent->title.empty() ? "(untitled)" : parent->title;
+    std::string title = getInput(
+        win, "New page under \"" + parent_title + "\" (empty to cancel):");
+    size_t start = title.find_first_not_of(" \t");
+    if (start == std::string::npos)
+      return;
+    title = title.substr(start, title.find_last_not_of(" \t") - start + 1);
+
+    std::string parent_id = selected_id;
+    setStatus("Creating...", false);
+    draw();
+    wrefresh(win);
+    NotionNode node;
+    if (!client->createPage(parent_id, title, node)) {
+      setStatus(client->lastError(), true);
+      return;
+    }
+    tree.addPage(node, parent_id);
+    expanded.insert(parent_id);
+    selected_id = node.id;
+    setStatus("Created \"" + title + "\"", false);
+  }
+
   void collapseOrAscend() {
     if (selected_id.empty())
       return;
@@ -306,6 +337,10 @@ int main() {
     case 'e':
     case 'E':
       browser.editSelected();
+      break;
+    case 'a':
+    case 'A':
+      browser.createChild();
       break;
     }
   }

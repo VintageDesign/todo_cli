@@ -43,6 +43,15 @@ void readParent(const json &obj, std::string &type, std::string &id) {
            ? parent[type].get<std::string>()
            : "";
 }
+
+NotionNode nodeFromPage(const json &obj) {
+  NotionNode node;
+  node.id = obj.value("id", "");
+  node.title = extractTitle(obj);
+  node.url = obj.value("url", "");
+  readParent(obj, node.parent_type, node.parent_id);
+  return node;
+}
 } // namespace
 
 NotionClient::NotionClient(const std::string &api_key) : api_key(api_key) {}
@@ -197,12 +206,7 @@ bool NotionClient::searchPages(std::vector<NotionNode> &out) {
         continue;
       if (obj.value("archived", false) || obj.value("in_trash", false))
         continue;
-      NotionNode node;
-      node.id = obj.value("id", "");
-      node.title = extractTitle(obj);
-      node.url = obj.value("url", "");
-      readParent(obj, node.parent_type, node.parent_id);
-      result.push_back(std::move(node));
+      result.push_back(nodeFromPage(obj));
     }
 
     cursor = (data.value("has_more", false) && data["next_cursor"].is_string())
@@ -211,6 +215,28 @@ bool NotionClient::searchPages(std::vector<NotionNode> &out) {
   } while (!cursor.empty());
 
   out = std::move(result);
+  return true;
+}
+
+bool NotionClient::createPage(const std::string &parent_id,
+                              const std::string &title, NotionNode &out) {
+  json body = {
+      {"parent", {{"page_id", parent_id}}},
+      {"properties",
+       {{"title",
+         {{"title", {{{"type", "text"}, {"text", {{"content", title}}}}}}}}}}};
+  // Terminal input may not be valid UTF-8; a plain dump() would throw.
+  std::string payload = body.dump(-1, ' ', false, json::error_handler_t::replace);
+  std::string response;
+  if (!request("POST", "/pages", payload, response))
+    return false;
+  json data = json::parse(response, nullptr, false);
+  if (data.is_discarded() || !data.is_object() ||
+      data.value("id", "").empty()) {
+    last_error = "Unexpected response from Notion";
+    return false;
+  }
+  out = nodeFromPage(data);
   return true;
 }
 

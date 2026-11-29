@@ -28,6 +28,9 @@ public:
   bool deleteBlock(const std::string &block_id);
 
   bool searchPages(std::vector<NotionNode> &out);
+  // Creates an empty page titled `title` under the page `parent_id`.
+  bool createPage(const std::string &parent_id, const std::string &title,
+                  NotionNode &out);
   bool getBlockParent(const std::string &block_id, std::string &parent_type,
                       std::string &parent_id);
 
