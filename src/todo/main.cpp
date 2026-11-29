@@ -1,10 +1,12 @@
 #include "input_dialog.h"
 #include "tab_manager.h"
 #include "todo_list.h"
+#include <clocale>
 #include <curl/curl.h>
 #include <ncurses.h>
 
 int main() {
+  setlocale(LC_ALL, "");
   curl_global_init(CURL_GLOBAL_DEFAULT);
   initscr();
   cbreak();
