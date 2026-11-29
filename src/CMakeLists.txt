@@ -11,3 +11,4 @@ find_package(ZLIB REQUIRED)
 
 add_subdirectory(shared)
 add_subdirectory(todo)
+add_subdirectory(notion_term)
