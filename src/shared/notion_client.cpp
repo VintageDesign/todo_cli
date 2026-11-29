@@ -8,6 +8,10 @@ using json = nlohmann::json;
 namespace {
 const char *kApiBase = "https://api.notion.com/v1";
 const char *kNotionVersion = "2022-06-28";
+// The page markdown endpoints only exist from this version on. Everything
+// else stays on 2022-06-28: newer versions report a database row's parent as
+// a data source instead of a database.
+const char *kMarkdownVersion = "2026-03-11";
 
 size_t writeCallback(char *ptr, size_t size, size_t nmemb, void *userdata) {
   static_cast<std::string *>(userdata)->append(ptr, size * nmemb);
@@ -44,7 +48,8 @@ void readParent(const json &obj, std::string &type, std::string &id) {
 NotionClient::NotionClient(const std::string &api_key) : api_key(api_key) {}
 
 bool NotionClient::request(const std::string &method, const std::string &path,
-                           const std::string &body, std::string &response) {
+                           const std::string &body, std::string &response,
+                           const char *version) {
   response.clear();
   CURL *curl = curl_easy_init();
   if (!curl) {
@@ -57,7 +62,9 @@ bool NotionClient::request(const std::string &method, const std::string &path,
   headers = curl_slist_append(headers,
                               ("Authorization: Bearer " + api_key).c_str());
   headers = curl_slist_append(
-      headers, (std::string("Notion-Version: ") + kNotionVersion).c_str());
+      headers,
+      (std::string("Notion-Version: ") + (version ? version : kNotionVersion))
+          .c_str());
   headers = curl_slist_append(headers, "Content-Type: application/json");
 
   curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
@@ -219,6 +226,44 @@ bool NotionClient::getBlockParent(const std::string &block_id,
     return false;
   }
   readParent(data, parent_type, parent_id);
+  return true;
+}
+
+bool NotionClient::getPageMarkdown(const std::string &page_id,
+                                   std::string &markdown, bool &truncated) {
+  std::string response;
+  if (!request("GET", "/pages/" + page_id + "/markdown?markdown_version=v2",
+               "", response, kMarkdownVersion))
+    return false;
+  json data = json::parse(response, nullptr, false);
+  if (data.is_discarded() || !data.contains("markdown") ||
+      !data["markdown"].is_string()) {
+    last_error = "Unexpected response from Notion";
+    return false;
+  }
+  markdown = data["markdown"].get<std::string>();
+  truncated = data.value("truncated", false);
+  return true;
+}
+
+bool NotionClient::replacePageMarkdown(const std::string &page_id,
+                                       const std::string &markdown,
+                                       std::vector<std::string> &warnings) {
+  // No allow_deleting_content: Notion refuses (validation_error) rather than
+  // delete child pages/databases whose tags are missing from the new text.
+  json body = {{"markdown_version", "v2"},
+               {"type", "replace_content"},
+               {"replace_content", {{"new_str", markdown}}}};
+  std::string response;
+  if (!request("PATCH", "/pages/" + page_id + "/markdown", body.dump(),
+               response, kMarkdownVersion))
+    return false;
+  warnings.clear();
+  json data = json::parse(response, nullptr, false);
+  if (!data.is_discarded() && data.contains("warnings") &&
+      data["warnings"].is_array())
+    for (const auto &w : data["warnings"])
+      warnings.push_back(w.value("message", w.value("code", "")));
   return true;
 }
 

@@ -31,6 +31,14 @@ public:
   bool getBlockParent(const std::string &block_id, std::string &parent_type,
                       std::string &parent_id);
 
+  // Notion sets truncated when the page is too large or partly inaccessible,
+  // and puts <unknown .../> placeholders in place of the missing blocks.
+  bool getPageMarkdown(const std::string &page_id, std::string &markdown,
+                       bool &truncated);
+  bool replacePageMarkdown(const std::string &page_id,
+                           const std::string &markdown,
+                           std::vector<std::string> &warnings);
+
   const std::string &lastError() const { return last_error; }
 
   // Accepts a raw page ID (with or without dashes) or a notion.so URL.
@@ -42,7 +50,8 @@ private:
   std::string last_error;
 
   bool request(const std::string &method, const std::string &path,
-               const std::string &body, std::string &response);
+               const std::string &body, std::string &response,
+               const char *version = nullptr);
 };
 
 #endif
